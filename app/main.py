@@ -13,6 +13,7 @@ logging.basicConfig(level=logging.INFO)
 log = logging.getLogger(__name__)
 
 KOMMO_WON_STATUS = settings.kommo_won_status_id
+ALLOWED_PIPELINES = {int(x) for x in settings.kommo_pipeline_ids.split(",") if x.strip()} if settings.kommo_pipeline_ids else set()
 
 # In-memory event log for dashboard
 events = deque(maxlen=100)
@@ -128,7 +129,12 @@ async def webhook_deal_won(request: Request, bg: BackgroundTasks):
         if lid is None:
             break
         status_id = form.get(f"leads[status][{i}][status_id]")
+        pipeline_id = form.get(f"leads[status][{i}][pipeline_id]")
         if str(status_id) == str(KOMMO_WON_STATUS):
+            if ALLOWED_PIPELINES and pipeline_id and int(pipeline_id) not in ALLOWED_PIPELINES:
+                log_event("skip", f"Pipeline {pipeline_id} not in allowed list", int(lid))
+                i += 1
+                continue
             bg.add_task(process_won_deal, int(lid))
             queued.append(int(lid))
             log_event("webhook", "Deal won received", int(lid))
