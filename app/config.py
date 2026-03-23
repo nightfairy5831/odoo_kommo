@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     kommo_domain: str
     kommo_access_token: str  # long-lived token from private integration
     kommo_won_status_id: int = 142  # find via /api/v4/leads/pipelines
+    kommo_pipeline_ids: str = ""  # comma-separated pipeline IDs that trigger invoices
 
     # Deployment
     backend_url: str = ""
