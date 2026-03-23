@@ -35,11 +35,12 @@ class KommoClient:
 
     @staticmethod
     def extract_contact_fields(contact):
-        """Extract name, email, phone from a Kommo contact."""
+        """Extract name, email, phone, nif from a Kommo contact."""
         name = contact.get("name", "")
-        email, phone = None, None
+        email, phone, nif = None, None, None
         for field in contact.get("custom_fields_values") or []:
             code = field.get("field_code", "")
+            field_name = field.get("field_name", "")
             values = field.get("values")
             if not values:
                 continue
@@ -48,7 +49,21 @@ class KommoClient:
                 email = val
             elif code == "PHONE":
                 phone = val
-        return name, email, phone
+            elif field_name == "NIF":
+                nif = val
+        return name, email, phone, nif
+
+    @staticmethod
+    def extract_lead_services(lead):
+        """Extract service names from Administrativo/Juridico custom fields."""
+        services = []
+        for field in lead.get("custom_fields_values") or []:
+            if field.get("field_name") in ("Administrativo", "Juridico"):
+                for v in field.get("values") or []:
+                    name = v.get("value")
+                    if name:
+                        services.append(name)
+        return services
 
 
 kommo = KommoClient()

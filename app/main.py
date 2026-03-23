@@ -49,16 +49,30 @@ def process_won_deal(lead_id: int):
             raise ValueError("Lead has no linked contacts")
 
         contact = kommo.get_contact(contacts[0]["id"])
-        name, email, phone = kommo.extract_contact_fields(contact)
+        name, email, phone, nif = kommo.extract_contact_fields(contact)
         if not name:
             name = f"Contact {contacts[0]['id']}"
 
-        # 2. Create/find partner in Odoo
-        partner_id = odoo.find_or_create_partner(name, email=email, phone=phone)
+        # 2. Create/find partner in Odoo (with NIF)
+        partner_id = odoo.find_or_create_partner(name, email=email, phone=phone, nif=nif)
 
-        # 3. Create invoice
+        # 3. Create invoice lines from Kommo services
+        services = kommo.extract_lead_services(lead)
         price = lead.get("price") or 0
-        lines = [{"name": lead.get("name", "Service"), "quantity": 1, "price_unit": price}]
+
+        if services:
+            lines = []
+            for svc in services:
+                product_id = odoo.find_product_by_name(svc)
+                line = {"name": svc, "quantity": 1}
+                if product_id:
+                    line["product_id"] = product_id
+                else:
+                    line["price_unit"] = price / len(services)
+                lines.append(line)
+        else:
+            lines = [{"name": lead.get("name", "Service"), "quantity": 1, "price_unit": price}]
+
         invoice_id = odoo.create_invoice(partner_id, lines, ref=ref)
         invoice = odoo.get_invoice(invoice_id)
 
