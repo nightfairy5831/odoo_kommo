@@ -29,16 +29,29 @@ class OdooClient:
             self.db, self.uid, self.password, model, method, list(args), kwargs or {}
         )
 
-    def find_or_create_partner(self, name, email=None, phone=None):
+    def find_or_create_partner(self, name, email=None, phone=None, nif=None):
         ids = self.execute("res.partner", "search", [("name", "=", name)])
         if ids:
-            return ids[0]
+            partner_id = ids[0]
+            # Update NIF if missing
+            if nif:
+                existing = self.execute("res.partner", "read", [partner_id], fields=["vat"])
+                if existing and not existing[0].get("vat"):
+                    self.execute("res.partner", "write", [partner_id], {"vat": nif})
+            return partner_id
         vals = {"name": name, "customer_rank": 1}
         if email:
             vals["email"] = email
         if phone:
             vals["phone"] = phone
+        if nif:
+            vals["vat"] = nif
         return self.execute("res.partner", "create", vals)
+
+    def find_product_by_name(self, name):
+        """Search product by exact name match."""
+        ids = self.execute("product.product", "search", [("name", "=", name)])
+        return ids[0] if ids else None
 
     def find_invoice_by_ref(self, ref):
         """Check if invoice already exists (idempotency)."""
