@@ -60,6 +60,8 @@ def process_won_deal(lead_id: int):
         # 3. Create invoice lines from Kommo services
         services = kommo.extract_lead_services(lead)
         price = lead.get("price") or 0
+        default_tax_id = odoo.get_default_sale_tax_id()
+        default_account_id = odoo.get_default_service_account_id()
 
         if services:
             lines = []
@@ -70,9 +72,18 @@ def process_won_deal(lead_id: int):
                     line["product_id"] = product_id
                 else:
                     line["price_unit"] = price / len(services)
+                    if default_tax_id:
+                        line["tax_ids"] = [(6, 0, [default_tax_id])]
+                    if default_account_id:
+                        line["account_id"] = default_account_id
                 lines.append(line)
         else:
-            lines = [{"name": lead.get("name", "Service"), "quantity": 1, "price_unit": price}]
+            line = {"name": lead.get("name", "Service"), "quantity": 1, "price_unit": price}
+            if default_tax_id:
+                line["tax_ids"] = [(6, 0, [default_tax_id])]
+            if default_account_id:
+                line["account_id"] = default_account_id
+            lines = [line]
 
         invoice_id = odoo.create_invoice(partner_id, lines, ref=ref)
         invoice = odoo.get_invoice(invoice_id)

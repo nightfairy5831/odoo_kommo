@@ -48,9 +48,97 @@ class OdooClient:
             vals["vat"] = nif
         return self.execute("res.partner", "create", vals)
 
-    def find_product_by_name(self, name):
-        """Search product by exact name match."""
-        ids = self.execute("product.product", "search", [("name", "=", name)])
+    def find_product_by_name(self, raw_name):
+        """Smart product search. Handles Kommo formats:
+        - 'Category - Service'           e.g. 'AIMA - Upload Documentos'
+        - 'Category - Service - Extra'   e.g. 'AIMA - Renovação A.R - pós 30/06/2025'
+        - 'SubCat - Detail'              e.g. 'Ação Judicial - CPLP' (full name is product)
+        - 'Service' (no category)        e.g. 'Acompanhamento'
+        """
+        # 1. Exact match on full name
+        ids = self.execute("product.product", "search", [("name", "=", raw_name)])
+        if ids:
+            return ids[0]
+
+        # 2. Parse 'Category - Service[ - Extra]'
+        parts = [p.strip() for p in raw_name.split(" - ")]
+        if len(parts) < 2:
+            return None
+
+        category_hint = parts[0]
+
+        # 3. Try full name as composite product name (e.g. 'Ação Judicial - CPLP')
+        #    Already tried above in step 1
+
+        # 4. Try progressively shorter service names (remove segments from right)
+        for end in range(len(parts), 1, -1):
+            candidate = " - ".join(parts[1:end])
+
+            # Exact match
+            ids = self.execute("product.product", "search", [("name", "=", candidate)])
+            if len(ids) == 1:
+                return ids[0]
+            if len(ids) > 1:
+                narrowed = self._filter_by_category(ids, category_hint)
+                return narrowed[0] if narrowed else ids[0]
+
+            # Prefix match (handles Odoo names with trailing *, e.g. 'Cessação*')
+            ids = self.execute("product.product", "search",
+                [("name", "=like", candidate + "%")])
+            if len(ids) == 1:
+                return ids[0]
+            if len(ids) > 1:
+                narrowed = self._filter_by_category(ids, category_hint)
+                return narrowed[0] if narrowed else ids[0]
+
+        # 5. Try composite: 'Category - Service' as full product name
+        #    e.g. Kommo sends 'Empresa - Constituição' → Odoo has 'Empresa - Constituição'
+        composite = f"{category_hint} - {parts[1]}"
+        ids = self.execute("product.product", "search", [("name", "=like", composite + "%")])
+        if ids:
+            return ids[0]
+
+        # 6. Fallback: search all words in any order (handles reversed names)
+        service_part = " - ".join(parts[1:])
+        words = [w for w in service_part.split() if len(w) > 2]
+        if words:
+            domain = [("name", "ilike", w) for w in words]
+            ids = self.execute("product.product", "search", domain)
+            if len(ids) == 1:
+                return ids[0]
+            if len(ids) > 1:
+                narrowed = self._filter_by_category(ids, category_hint)
+                return narrowed[0] if narrowed else ids[0]
+
+        return None
+
+    def _filter_by_category(self, product_ids, category_hint):
+        """Filter products by Odoo category using Kommo category hint."""
+        categ_map = {
+            "A.T Finanças": "A.T - Finanças",
+            "Docs Brasil": "Docs. Brasil",
+            "Seguranca Social": "Segurança Social",
+        }
+        odoo_categ = categ_map.get(category_hint, category_hint)
+        categ_ids = self.execute("product.category", "search",
+            [("name", "ilike", odoo_categ)])
+        if not categ_ids:
+            return product_ids
+        return self.execute("product.product", "search",
+            [("id", "in", product_ids), ("categ_id", "in", categ_ids)])
+
+    def get_default_sale_tax_id(self):
+        """Get company default sales tax ID (e.g. IVA 23%)."""
+        company = self.execute("res.company", "search_read", [],
+            fields=["account_sale_tax_id"], limit=1)
+        if company and company[0].get("account_sale_tax_id"):
+            return company[0]["account_sale_tax_id"][0]
+        return None
+
+    def get_default_service_account_id(self):
+        """Get default service income account (721000)."""
+        ids = self.execute("account.account", "search",
+            [("code", "=", "721000")])
         return ids[0] if ids else None
 
     def find_invoice_by_ref(self, ref):
